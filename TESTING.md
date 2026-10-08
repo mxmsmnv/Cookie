@@ -25,13 +25,14 @@ npm test
 ```
 
 `npm test` runs JavaScript syntax checks, PHP source-level regressions and the
-Chromium E2E suite. The browser test starts a loopback-only HTTP server, maps
+Chromium/Firefox E2E suite. The browser tests start loopback-only HTTP servers, map
 `main.example.test` and `agenda.example.test` to loopback inside Chromium, and
 makes no external calls. A second browser scenario emulates ProcessWire's
 light, dark and automatic admin color schemes and verifies that the builder,
 form fields and statistics follow them while frontend previews stay independent.
 If Chromium is not present yet, install it once with
-`npx playwright install chromium`.
+`npx playwright install chromium`. Install the matching Firefox engine with
+`npx playwright install firefox`.
 
 ## Test environment
 
@@ -99,6 +100,16 @@ represented by the static frontend harness.
 - Expected stored result: marketing remains refused and no override cookie or log record is written for the privacy signal
 - Logging assertion: a normal explicit decision receives a UUID consent ID, stores it in the cookie, sends the same ID to the log endpoint and can display it in preferences without transmitting an IP
 - Cleanup: browser context deletion
+
+### Journey 5: Granular service revoke and Firefox iframe teardown
+
+- Role: anonymous visitor
+- Starting state: YouTube and Vimeo declared under external media, with service-level consent enabled
+- Actions: allow YouTube only, verify partial category state, then revoke YouTube with automatic reload enabled
+- Expected UI result: YouTube loads while Vimeo remains blocked; the category switch is indeterminate
+- Expected stored result: category aggregate is denied while the YouTube service is granted; a legacy category-only cookie initializes both service choices
+- Browser assertion: Chromium and Firefox make exactly one YouTube iframe request and no reconnect occurs during revoke/reload
+- Cleanup: browser contexts and loopback server are closed
 
 ## Agent-led release scenarios
 

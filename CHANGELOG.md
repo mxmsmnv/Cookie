@@ -2,6 +2,25 @@
 
 All notable changes to Cookie are documented here.
 
+## [1.4.0] - 2026-10-07
+
+### Added
+
+- Added optional consent per individual declared service, including nested
+  service switches, stable service keys, service-level cookie cleanup, body
+  classes and JavaScript API methods.
+- Added `data-consent-service="service-key"` for service-specific scripts and
+  embeds, plus `domain=category:service-key` auto-blocking rules.
+- Added service choices to the consent cookie, consent log, admin viewer and
+  CSV export. Existing category-only consent cookies initialize each service
+  from its category choice.
+
+### Fixed
+
+- Tear down previously unblocked iframes and other managed external elements
+  before an automatic reload after consent is revoked. This prevents Firefox
+  from reconnecting an allowed iframe during the navigation race.
+
 ## [1.3.3] - 2026-09-30
 
 ### Fixed

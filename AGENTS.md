@@ -165,10 +165,13 @@ Also hookable: `renderHead`, `renderBanner`, `getTemplateFile`, `getCategories`,
 ## JS API & Events
 
 ```js
-window.pwCookie.getConsent();          // {id, version, storedAt, valid, categories:{...}}
+window.pwCookie.getConsent();          // also returns services:{...}
 window.pwCookie.hasConsent('statistics');
+window.pwCookie.hasServiceConsent('youtube');
 window.pwCookie.allow('marketing');    // grant + save (silent)
 window.pwCookie.revoke('marketing');
+window.pwCookie.allowService('youtube');
+window.pwCookie.revokeService('youtube');
 window.pwCookie.acceptAll();
 window.pwCookie.rejectAll();
 window.pwCookie.show();                // open banner

@@ -23,8 +23,20 @@
 
 		this.categories = cfg.categories || [];
 		this.requiredKeys = [];
+		this.services = [];
+		this.servicesByCategory = {};
+		this.serviceCategoryByKey = {};
 		for (var i = 0; i < this.categories.length; i++) {
-			if (this.categories[i].required) this.requiredKeys.push(this.categories[i].key);
+			var category = this.categories[i];
+			if (category.required) this.requiredKeys.push(category.key);
+			this.servicesByCategory[category.key] = [];
+			var categoryServices = category.services || [];
+			for (var j = 0; j < categoryServices.length; j++) {
+				var service = { key: categoryServices[j].key, category: category.key, required: !!category.required };
+				this.services.push(service);
+				this.servicesByCategory[category.key].push(service.key);
+				this.serviceCategoryByKey[service.key] = category.key;
+			}
 		}
 
 		this.ephemeral = false; // true for bots / DNT: consent kept in memory only
@@ -83,13 +95,18 @@
 			// except a valid GPC signal which is a binding opt-out of "sale/share"
 			var grantAll = cfg.model === "optout";
 			var g = {};
+			var s = {};
 			for (var i = 0; i < this.categories.length; i++) {
 				g[this.categories[i].key] = this.categories[i].required === true || grantAll;
 			}
 			if (grantAll && cfg.gpc && this.hasGpc() && typeof g.marketing === "boolean") {
 				g.marketing = false;
 			}
-			return { i: "", v: 0, t: null, g: g };
+			for (var j = 0; j < this.services.length; j++) {
+				s[this.services[j].key] = this.services[j].required || grantAll;
+				if (this.services[j].category === "marketing" && grantAll && cfg.gpc && this.hasGpc()) s[this.services[j].key] = false;
+			}
+			return { i: "", v: 0, t: null, g: g, s: s };
 		},
 
 		hasGpc: function () {
@@ -99,6 +116,8 @@
 		enforceGpc: function () {
 			if (this.gpcActive && typeof this.consent.g.marketing === "boolean") {
 				this.consent.g.marketing = false;
+				var services = this.servicesByCategory.marketing || [];
+				for (var i = 0; i < services.length; i++) this.consent.s[services[i]] = false;
 			}
 		},
 
@@ -135,7 +154,20 @@
 			for (var key in def.g) {
 				if (typeof data.g[key] === "boolean") def.g[key] = data.g[key];
 			}
+			for (var serviceKey in def.s) {
+				if (data.s && typeof data.s[serviceKey] === "boolean") {
+					def.s[serviceKey] = data.s[serviceKey];
+				} else {
+					for (var serviceIndex = 0; serviceIndex < this.services.length; serviceIndex++) {
+						if (this.services[serviceIndex].key === serviceKey) def.s[serviceKey] = !!def.g[this.services[serviceIndex].category];
+					}
+				}
+			}
 			for (var i = 0; i < this.requiredKeys.length; i++) def.g[this.requiredKeys[i]] = true;
+			for (var requiredIndex = 0; requiredIndex < this.services.length; requiredIndex++) {
+				if (this.services[requiredIndex].required) def.s[this.services[requiredIndex].key] = true;
+			}
+			if (cfg.serviceLevelConsent) this.reconcileCategories(def);
 			if (typeof data.i === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.i)) {
 				def.i = data.i.toLowerCase();
 			}
@@ -153,12 +185,14 @@
 			var expires = new Date(Date.now() + days * MS_DAY).toUTCString();
 			var name = cfg.cookieName || "pwcm_consent";
 			var domain = cfg.cookieDomain ? ";Domain=" + cfg.cookieDomain : "";
-			var value = encodeURIComponent(JSON.stringify({
+			var stored = {
 				i: this.consent.i,
 				v: this.consent.v,
 				t: this.consent.t,
 				g: this.consent.g
-			}));
+			};
+			if (cfg.serviceLevelConsent) stored.s = this.consent.s;
+			var value = encodeURIComponent(JSON.stringify(stored));
 			var secure = location.protocol === "https:" ? ";Secure" : "";
 			if (domain) {
 				// Remove a legacy host-only cookie before creating its domain-scoped
@@ -191,12 +225,17 @@
 
 		save: function (silent) {
 			var prevGranted = [];
+			var prevServices = [];
 			if (this.valid) {
-				for (var key in this.prevSnapshot || {}) {
-					if (this.prevSnapshot[key]) prevGranted.push(key);
+				for (var key in (this.prevSnapshot && this.prevSnapshot.g) || {}) {
+					if (this.prevSnapshot.g[key]) prevGranted.push(key);
+				}
+				for (var serviceKey in (this.prevSnapshot && this.prevSnapshot.s) || {}) {
+					if (this.prevSnapshot.s[serviceKey]) prevServices.push(serviceKey);
 				}
 			}
 			this.enforceGpc();
+			if (cfg.serviceLevelConsent) this.reconcileCategories(this.consent);
 			if (!this.ephemeral) this.consent.i = this.newConsentId();
 			this.consent.v = cfg.version || 1;
 			this.consent.t = Date.now();
@@ -208,19 +247,25 @@
 			for (var i = 0; i < prevGranted.length; i++) {
 				if (!this.consent.g[prevGranted[i]]) revoked.push(prevGranted[i]);
 			}
+			var revokedServices = [];
+			for (var serviceIndex = 0; serviceIndex < prevServices.length; serviceIndex++) {
+				if (!this.consent.s[prevServices[serviceIndex]]) revokedServices.push(prevServices[serviceIndex]);
+			}
 
 			this.syncCheckboxes();
 			this.updateBodyClasses();
 			this.applyConsentMode();
+			if (revoked.length || revokedServices.length) this.teardownRevoked(revoked, revokedServices);
 			this.process();
 			this.hideAll();
 			this.updateConsentId();
 			this.logConsent();
 			this.triggerCustomFunction();
-			this.emit("pwcm:save", { consent: this.getConsent(), revoked: revoked });
+			this.emit("pwcm:save", { consent: this.getConsent(), revoked: revoked, revokedServices: revokedServices });
 
-			if (revoked.length) {
+			if (revoked.length || revokedServices.length) {
 				this.clearCookiesFor(revoked);
+				this.clearServiceCookiesFor(revokedServices);
 				if (cfg.reloadOnRevoke) {
 					location.reload();
 					return;
@@ -231,14 +276,26 @@
 		},
 
 		snapshot: function () {
-			this.prevSnapshot = {};
-			for (var key in this.consent.g) this.prevSnapshot[key] = this.consent.g[key];
+			this.prevSnapshot = { g: {}, s: {} };
+			for (var key in this.consent.g) this.prevSnapshot.g[key] = this.consent.g[key];
+			for (var serviceKey in this.consent.s) this.prevSnapshot.s[serviceKey] = this.consent.s[serviceKey];
+		},
+
+		reconcileCategories: function (consent) {
+			for (var category in this.servicesByCategory) {
+				var services = this.servicesByCategory[category];
+				if (!services.length) continue;
+				var all = true;
+				for (var i = 0; i < services.length; i++) if (!consent.s[services[i]]) all = false;
+				consent.g[category] = all;
+			}
 		},
 
 		clearCookiesFor: function (revokedKeys) {
 			var map = cfg.cookiesToClear || {};
 			var host = location.hostname;
 			for (var i = 0; i < revokedKeys.length; i++) {
+				if (cfg.serviceLevelConsent && (this.servicesByCategory[revokedKeys[i]] || []).length) continue;
 				var names = map[revokedKeys[i]] || [];
 				for (var j = 0; j < names.length; j++) {
 					var name = names[j];
@@ -246,6 +303,20 @@
 					document.cookie = name + expire;
 					document.cookie = name + expire + ";domain=" + host;
 					document.cookie = name + expire + ";domain=." + host;
+				}
+			}
+		},
+
+		clearServiceCookiesFor: function (revokedKeys) {
+			var map = cfg.serviceCookiesToClear || {};
+			var host = location.hostname;
+			for (var i = 0; i < revokedKeys.length; i++) {
+				var names = map[revokedKeys[i]] || [];
+				for (var j = 0; j < names.length; j++) {
+					var expire = "=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/";
+					document.cookie = names[j] + expire;
+					document.cookie = names[j] + expire + ";domain=" + host;
+					document.cookie = names[j] + expire + ";domain=." + host;
 				}
 			}
 		},
@@ -264,6 +335,17 @@
 					});
 				})(buttons[i]);
 			}
+			this.root.addEventListener("change", function (e) {
+				var categoryBox = e.target.closest ? e.target.closest("[data-consent-cat]") : null;
+				if (categoryBox && cfg.serviceLevelConsent) {
+					var category = categoryBox.getAttribute("data-consent-cat");
+					var serviceBoxes = self.root.querySelectorAll("[data-consent-parent='" + category + "']");
+					for (var i = 0; i < serviceBoxes.length; i++) if (!serviceBoxes[i].disabled) serviceBoxes[i].checked = categoryBox.checked;
+					categoryBox.indeterminate = false;
+				}
+				var serviceBox = e.target.closest ? e.target.closest("[data-consent-service]") : null;
+				if (serviceBox && cfg.serviceLevelConsent) self.syncCategoryBox(serviceBox.getAttribute("data-consent-parent"));
+			});
 			// delegated triggers anywhere on the page (footer links, AJAX content, placeholders)
 			document.addEventListener("click", function (e) {
 				var trigger = e.target.closest ? e.target.closest("." + P + "-show-prefs") : null;
@@ -452,22 +534,49 @@
 		},
 
 		syncCheckboxes: function () {
+			var serviceBoxes = this.root.querySelectorAll("[data-consent-service]");
+			for (var serviceIndex = 0; serviceIndex < serviceBoxes.length; serviceIndex++) {
+				var serviceKey = serviceBoxes[serviceIndex].getAttribute("data-consent-service");
+				if (!serviceBoxes[serviceIndex].disabled) serviceBoxes[serviceIndex].checked = !!this.consent.s[serviceKey];
+			}
 			var boxes = this.root.querySelectorAll("[data-consent-cat]");
 			for (var i = 0; i < boxes.length; i++) {
 				var key = boxes[i].getAttribute("data-consent-cat");
 				if (boxes[i].disabled) continue;
-				boxes[i].checked = !!this.consent.g[key];
+				if (cfg.serviceLevelConsent && (this.servicesByCategory[key] || []).length) {
+					this.syncCategoryBox(key);
+				} else {
+					boxes[i].checked = !!this.consent.g[key];
+					boxes[i].indeterminate = false;
+				}
 			}
+		},
+
+		syncCategoryBox: function (category) {
+			var categoryBox = this.root.querySelector("[data-consent-cat='" + category + "']");
+			if (!categoryBox || categoryBox.disabled) return;
+			var serviceBoxes = this.root.querySelectorAll("[data-consent-parent='" + category + "']");
+			if (!serviceBoxes.length) return;
+			var checked = 0;
+			for (var i = 0; i < serviceBoxes.length; i++) if (serviceBoxes[i].checked) checked++;
+			categoryBox.checked = checked === serviceBoxes.length;
+			categoryBox.indeterminate = checked > 0 && checked < serviceBoxes.length;
 		},
 
 		saveFromCheckboxes: function () {
 			this.snapshotBeforeChange();
+			var serviceBoxes = this.root.querySelectorAll("[data-consent-service]");
+			for (var serviceIndex = 0; serviceIndex < serviceBoxes.length; serviceIndex++) {
+				if (!serviceBoxes[serviceIndex].disabled) this.consent.s[serviceBoxes[serviceIndex].getAttribute("data-consent-service")] = serviceBoxes[serviceIndex].checked;
+			}
 			var boxes = this.root.querySelectorAll("[data-consent-cat]");
 			for (var i = 0; i < boxes.length; i++) {
 				var key = boxes[i].getAttribute("data-consent-cat");
 				if (boxes[i].disabled) continue;
+				if (cfg.serviceLevelConsent && (this.servicesByCategory[key] || []).length) continue;
 				this.consent.g[key] = boxes[i].checked;
 			}
+			if (cfg.serviceLevelConsent) this.reconcileCategories(this.consent);
 			this.save();
 		},
 
@@ -481,6 +590,9 @@
 			if (cfg.bodyClasses === false) return;
 			for (var key in this.consent.g) {
 				document.body.classList.toggle("consent-" + key, !!this.consent.g[key]);
+			}
+			for (var serviceKey in this.consent.s) {
+				document.body.classList.toggle("consent-service-" + serviceKey, !!this.consent.s[serviceKey]);
 			}
 		},
 
@@ -506,7 +618,7 @@
 		logConsent: function () {
 			if (!cfg.logEndpoint || this.ephemeral) return;
 			if (!this.consent.i) return;
-			var payload = JSON.stringify({ i: this.consent.i, v: this.consent.v, g: this.consent.g });
+			var payload = JSON.stringify({ i: this.consent.i, v: this.consent.v, g: this.consent.g, s: cfg.serviceLevelConsent ? this.consent.s : {} });
 			try {
 				if (navigator.sendBeacon) {
 					navigator.sendBeacon(cfg.logEndpoint, new Blob([payload], { type: "application/json" }));
@@ -535,10 +647,12 @@
 			return raw.split(/[,|]/).map(function (s) { return s.trim(); }).filter(Boolean);
 		},
 
-		allowedFor: function (cats) {
+		allowedFor: function (cats, service) {
 			for (var i = 0; i < cats.length; i++) {
+				if (cfg.serviceLevelConsent && service && cats[i] === this.serviceCategoryByKey[service]) continue;
 				if (!this.consent.g[cats[i]]) return false;
 			}
+			if (cfg.serviceLevelConsent && service && !this.consent.s[service]) return false;
 			return cats.length > 0;
 		},
 
@@ -549,7 +663,8 @@
 				if (this.root.contains(el)) continue;
 				var cats = this.parseCats(el);
 				if (!cats.length) continue;
-				if (this.allowedFor(cats)) {
+				var service = el.getAttribute("data-consent-service") || "";
+				if (this.allowedFor(cats, service)) {
 					this.unblock(el);
 				} else {
 					this.block(el);
@@ -641,6 +756,9 @@
 				this.snapshotBeforeChange();
 				var cats = this.parseCats(el);
 				for (var i = 0; i < cats.length; i++) this.consent.g[cats[i]] = true;
+				var service = el.getAttribute("data-consent-service") || "";
+				if (cfg.serviceLevelConsent && service && typeof this.consent.s[service] === "boolean") this.consent.s[service] = true;
+				if (cfg.serviceLevelConsent) this.reconcileCategories(this.consent);
 				this.save();
 			}
 		},
@@ -665,6 +783,8 @@
 				newEl.setAttribute(attr.name, attr.value);
 			}
 			newEl.type = el.getAttribute("data-type") || "text/javascript";
+			newEl.setAttribute("data-pwcm-live-consent", el.getAttribute("data-consent") || "");
+			if (el.getAttribute("data-consent-service")) newEl.setAttribute("data-pwcm-live-service", el.getAttribute("data-consent-service"));
 			var src = el.getAttribute("data-src") || el.getAttribute("src");
 			if (src) newEl.src = src;
 			newEl.textContent = el.textContent;
@@ -675,6 +795,8 @@
 
 		unblockOther: function (el) {
 			// mutate in place: keeps classes, attributes and JS references intact
+			el.setAttribute("data-pwcm-live-consent", el.getAttribute("data-consent") || "");
+			if (el.getAttribute("data-consent-service")) el.setAttribute("data-pwcm-live-service", el.getAttribute("data-consent-service"));
 			var mapping = { "data-src": "src", "data-srcset": "srcset", "data-srcdoc": "srcdoc", "data-poster": "poster" };
 			for (var dataAttr in mapping) {
 				var value = el.getAttribute(dataAttr);
@@ -687,10 +809,37 @@
 			if (el.classList.length === 0) el.removeAttribute("class");
 			this.removePlaceholderOf(el);
 			el.removeAttribute("data-consent");
+			el.removeAttribute("data-consent-service");
 			el.removeAttribute("data-placeholder");
 			el.removeAttribute("data-placeholder-message");
 			el.removeAttribute("data-placeholder-button");
 			el.setAttribute("data-pwcm-done", "1");
+		},
+
+		teardownRevoked: function (categories, services) {
+			var nodes = document.querySelectorAll("[data-pwcm-live-consent]");
+			for (var i = 0; i < nodes.length; i++) {
+				var el = nodes[i];
+				var cats = (el.getAttribute("data-pwcm-live-consent") || "").split(/[,|]/).map(function (value) { return value.trim(); });
+				var service = el.getAttribute("data-pwcm-live-service") || "";
+				var affected = service && services.indexOf(service) !== -1;
+				for (var catIndex = 0; catIndex < cats.length; catIndex++) {
+					if (categories.indexOf(cats[catIndex]) !== -1 && (!service || services.indexOf(service) !== -1)) affected = true;
+				}
+				if (!affected) continue;
+				this.removePlaceholderOf(el);
+				if (el.tagName === "IFRAME") {
+					el.removeAttribute("srcdoc");
+					el.removeAttribute("src");
+					try { el.src = "about:blank"; } catch (e) { /* detached below */ }
+				}
+				if (el.tagName === "VIDEO" || el.tagName === "AUDIO") {
+					try { el.pause(); } catch (e2) { /* optional media API */ }
+					el.removeAttribute("src");
+					el.load();
+				}
+				el.remove();
+			}
 		},
 
 		removePlaceholderOf: function (el) {
@@ -734,8 +883,10 @@
 
 		getConsent: function () {
 			var g = {};
+			var s = {};
 			for (var key in this.consent.g) g[key] = this.consent.g[key];
-			return { id: this.consent.i || null, version: this.consent.v, storedAt: this.consent.t, valid: this.valid, categories: g };
+			for (var serviceKey in this.consent.s) s[serviceKey] = this.consent.s[serviceKey];
+			return { id: this.consent.i || null, version: this.consent.v, storedAt: this.consent.t, valid: this.valid, categories: g, services: s };
 		},
 
 		hasConsent: function (cat) {
@@ -746,6 +897,10 @@
 			this.snapshotBeforeChange();
 			if (typeof this.consent.g[cat] === "undefined") return;
 			this.consent.g[cat] = true;
+			if (cfg.serviceLevelConsent) {
+				var services = this.servicesByCategory[cat] || [];
+				for (var i = 0; i < services.length; i++) this.consent.s[services[i]] = true;
+			}
 			this.save(true);
 		},
 
@@ -754,12 +909,38 @@
 			if (typeof this.consent.g[cat] === "undefined") return;
 			if (this.requiredKeys.indexOf(cat) !== -1) return;
 			this.consent.g[cat] = false;
+			if (cfg.serviceLevelConsent) {
+				var services = this.servicesByCategory[cat] || [];
+				for (var i = 0; i < services.length; i++) this.consent.s[services[i]] = false;
+			}
+			this.save(true);
+		},
+
+		hasServiceConsent: function (service) {
+			return this.valid && !!this.consent.s[service];
+		},
+
+		allowService: function (service) {
+			this.snapshotBeforeChange();
+			if (!cfg.serviceLevelConsent || typeof this.consent.s[service] === "undefined") return;
+			this.consent.s[service] = true;
+			this.reconcileCategories(this.consent);
+			this.save(true);
+		},
+
+		revokeService: function (service) {
+			this.snapshotBeforeChange();
+			if (!cfg.serviceLevelConsent || typeof this.consent.s[service] === "undefined") return;
+			for (var i = 0; i < this.services.length; i++) if (this.services[i].key === service && this.services[i].required) return;
+			this.consent.s[service] = false;
+			this.reconcileCategories(this.consent);
 			this.save(true);
 		},
 
 		acceptAll: function () {
 			this.snapshotBeforeChange();
 			for (var key in this.consent.g) this.consent.g[key] = true;
+			for (var serviceKey in this.consent.s) this.consent.s[serviceKey] = true;
 			this.save();
 		},
 
@@ -767,6 +948,7 @@
 			this.snapshotBeforeChange();
 			var def = this.defaultConsent();
 			this.consent.g = def.g;
+			this.consent.s = def.s;
 			this.save();
 		},
 

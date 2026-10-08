@@ -17,6 +17,7 @@ If this project helps your work, consider supporting future development: [GitHub
 - Neutralizes known trackers and embeds server-side, in the rendered page, before consent — nothing third-party runs even if a developer forgets to mark it up.
 - Supports opt-in (GDPR/ePrivacy, UK GDPR/PECR, LGPD, Law 25, POPIA, KVKK) and opt-out (CCPA/CPRA and other US state laws) consent models, plus browser and `Sec-GPC` Global Privacy Control signals.
 - Adds category-based blocking for scripts, iframes, images and video, with placeholders offering *Load once* / *Always allow*.
+- Optionally lets visitors decide per individual declared service inside each category.
 - Includes a services catalog (23 known services, one-click add), a cookie policy generator, and an optional consent log with CSV export.
 - Supports Google Consent Mode v2, consent expiry and versioning, body classes, a JS API and CustomEvents.
 - Supports geo-based automatic model switching by visitor country and ISO 3166-2 subdivision.
@@ -198,6 +199,23 @@ re-created so they execute. All matching elements are processed (not just the fi
 Scripts without `type="text/plain"` are never touched — they have already run — and a
 console warning explains why.
 
+### Individual service consent
+
+Enable **Categories & services > Allow consent per individual service** to add
+a switch for every declared service. Give every service a stable `key`, then
+identify service-specific assets with both their category and service:
+
+```html
+<iframe data-consent="external_media" data-consent-service="youtube"
+	data-src="https://www.youtube-nocookie.com/embed/xyz"></iframe>
+```
+
+Category switches select or clear every service below them. A partly selected
+category is shown as indeterminate; a category-only asset remains blocked until
+all services in that category are allowed. An asset carrying
+`data-consent-service` follows that service's own choice. Auto-blocking rules
+accept `youtube.com=external_media:youtube` for the same behavior.
+
 ### PHP helpers
 
 ```php
@@ -215,10 +233,13 @@ preferences window — works for content added via AJAX too (delegated listener)
 ## JS API & events
 
 ```js
-window.pwCookie.getConsent();          // {id, version, storedAt, valid, categories:{...}}
+window.pwCookie.getConsent();          // also returns services:{...}
 window.pwCookie.hasConsent('statistics');
+window.pwCookie.hasServiceConsent('youtube');
 window.pwCookie.allow('marketing');    // grant + save (silent)
 window.pwCookie.revoke('marketing');
+window.pwCookie.allowService('youtube');
+window.pwCookie.revokeService('youtube');
 window.pwCookie.acceptAll();
 window.pwCookie.rejectAll();
 window.pwCookie.show();                // open banner
@@ -314,7 +335,7 @@ records are never transferred. Programmatic: `$cookie->exportSettings()` /
 ## Consent log
 
 Enable in module config (Integrations). Records contain a random consent ID,
-timestamp, consent version, granted categories and truncated user agent. Cookie
+timestamp, consent version, category and service choices, and truncated user agent. Cookie
 does not read or hash the visitor IP. The current consent ID can optionally be
 shown in the preferences window even when logging is disabled. With logging
 enabled, a visitor can use it to reference the matching record. It is an
@@ -331,6 +352,7 @@ before upgrading if those legacy hashes must be retained for an external audit.
 ```json
 [
 	{
+		"key": "google-analytics",
 		"name": "Google Analytics",
 		"category": "statistics",
 		"provider": "Google LLC",
@@ -345,7 +367,8 @@ before upgrading if those legacy hashes must be retained for an external audit.
 ]
 ```
 
-Shown under "Details" of the category in the preferences window. Each cookie may
+Shown under "Details" of the category in the preferences window. `key` is used
+for service-level consent and should remain stable across releases. Each cookie may
 use an object with its own `duration`; the legacy string form
 `"cookies": ["_ga", "_gid"]` and service-level `duration` remain supported. On
 revocation the listed cookie names are deleted (first-party) and the page reloads

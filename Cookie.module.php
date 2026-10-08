@@ -41,7 +41,7 @@ class Cookie extends WireData implements Module {
 		return [
 			'title' => 'Cookie',
 			'summary' => 'Privacy & cookie consent management: banner, category-based async loading of scripts/embeds, consent log, Google Consent Mode v2, visual widget builder.',
-			'version' => '1.3.3',
+			'version' => '1.4.0',
 			'author' => 'Cookie module contributors',
 			'href' => 'https://github.com/mxmsmnv/Cookie',
 			'icon' => 'shield',
@@ -479,16 +479,23 @@ class Cookie extends WireData implements Module {
 		$data = json_decode($raw, true);
 		if(!is_array($data)) return [];
 		$services = [];
+		$seenKeys = [];
 		foreach($data as $item) {
 			if(!is_array($item) || empty($item['name'])) continue;
+			$name = trim((string) $item['name']);
+			$category = isset($item['category']) ? (string) $item['category'] : 'necessary';
+			$key = $this->normalizeServiceKey($item['key'] ?? '', $category, $name);
+			if(isset($seenKeys[$key])) continue;
+			$seenKeys[$key] = true;
 			$duration = isset($item['duration']) ? trim((string) $item['duration']) : '';
 			$cookieData = $this->normalizeServiceCookies(
 				isset($item['cookies']) && is_array($item['cookies']) ? $item['cookies'] : [],
 				$duration
 			);
 			$services[] = [
-				'name' => (string) $item['name'],
-				'category' => isset($item['category']) ? (string) $item['category'] : 'necessary',
+				'key' => $key,
+				'name' => $name,
+				'category' => $category,
 				'provider' => isset($item['provider']) ? (string) $item['provider'] : '',
 				'purpose' => isset($item['purpose']) ? (string) $item['purpose'] : '',
 				'duration' => $duration,
@@ -498,6 +505,15 @@ class Cookie extends WireData implements Module {
 			];
 		}
 		return $services;
+	}
+
+	/** Stable, HTML-safe key for service consent and stored choices. */
+	protected function normalizeServiceKey($key, $category, $name) {
+		$key = strtolower(trim((string) $key));
+		$key = preg_replace('/[^a-z0-9_-]+/', '-', $key);
+		$key = trim((string) $key, '-_');
+		if($key !== '') return substr($key, 0, 80);
+		return 'svc-' . substr(sha1(strtolower(trim((string) $category)) . "\n" . trim((string) $name)), 0, 12);
 	}
 
 	/** Normalize legacy cookie-name strings and per-cookie retention objects. */
@@ -708,11 +724,18 @@ class Cookie extends WireData implements Module {
 	public function ___getFrontendConfig() {
 		$categories = [];
 		$cookiesToClear = [];
+		$serviceCookiesToClear = [];
 		foreach($this->getCategories() as $cat) {
+			$services = [];
+			foreach($cat['services'] as $service) {
+				$services[] = ['key' => $service['key'], 'name' => $service['name']];
+				if(!empty($service['cookies'])) $serviceCookiesToClear[$service['key']] = array_values(array_unique($service['cookies']));
+			}
 			$categories[] = [
 				'key' => $cat['key'],
 				'label' => $cat['label'],
 				'required' => $cat['required'],
+				'services' => $services,
 			];
 			foreach($cat['services'] as $service) {
 				if(empty($service['cookies'])) continue;
@@ -749,8 +772,10 @@ class Cookie extends WireData implements Module {
 			'consentModeMap' => $this->getConsentModeMap(),
 			'logEndpoint' => $this->enable_logging ? rtrim($this->wire()->config->urls->root, '/') . self::LOG_ENDPOINT : '',
 			'videoPreview' => (bool) $this->ph_video_posters,
+			'serviceLevelConsent' => (bool) $this->service_level_consent,
 			'categories' => $categories,
 			'cookiesToClear' => $cookiesToClear,
+			'serviceCookiesToClear' => $serviceCookiesToClear,
 		];
 	}
 
@@ -987,7 +1012,7 @@ class Cookie extends WireData implements Module {
 	}
 
 	/**
-	 * Parse `domain=category` lines into a rules array.
+	 * Parse `domain=category` or `domain=category:service-key` lines.
 	 * @param string $text
 	 * @return array
 	 */
@@ -996,10 +1021,12 @@ class Cookie extends WireData implements Module {
 		foreach(explode("\n", $text) as $line) {
 			$line = trim($line);
 			if(!$line || $line[0] === '#' || strpos($line, '=') === false) continue;
-			list($domain, $category) = explode('=', $line, 2);
+			list($domain, $target) = explode('=', $line, 2);
 			$domain = strtolower(trim($domain));
-			$category = $this->wire()->sanitizer->fieldName(trim($category));
-			if($domain && $category) $rules[$domain] = $category;
+			$parts = explode(':', trim($target), 2);
+			$category = $this->wire()->sanitizer->fieldName(trim($parts[0]));
+			$service = isset($parts[1]) ? $this->normalizeServiceKey($parts[1], $category, $parts[1]) : '';
+			if($domain && $category) $rules[$domain] = $service ? $category . ':' . $service : $category;
 		}
 		return $rules;
 	}
@@ -1056,8 +1083,8 @@ class Cookie extends WireData implements Module {
 	protected function gateScriptTag($tag, array $rules) {
 		if(stripos($tag, 'data-consent') !== false) return $tag; // gated or data-consent-ignore
 		if(!preg_match('/\bsrc\s*=\s*["\']([^"\']+)["\']/i', $tag, $matches)) return $tag;
-		$category = $this->matchBlockCategory($matches[1], $rules);
-		if($category === null) return $tag;
+		$rule = $this->matchBlockRule($matches[1], $rules);
+		if($rule === null) return $tag;
 
 		$endOpen = strpos($tag, '>');
 		$open = substr($tag, 0, $endOpen);
@@ -1073,7 +1100,8 @@ class Cookie extends WireData implements Module {
 		} else {
 			$open .= ' type="text/plain"';
 		}
-		return $open . ' data-consent="' . $category . '"' . $rest;
+		$serviceAttr = $rule['service'] ? ' data-consent-service="' . $rule['service'] . '"' : '';
+		return $open . ' data-consent="' . $rule['category'] . '"' . $serviceAttr . $rest;
 	}
 
 	/**
@@ -1084,12 +1112,13 @@ class Cookie extends WireData implements Module {
 	protected function gateIframeTag($tag, array $rules) {
 		if(stripos($tag, 'data-consent') !== false) return $tag;
 		if(!preg_match('/\bsrc\s*=\s*["\']([^"\']+)["\']/i', $tag, $matches)) return $tag;
-		$category = $this->matchBlockCategory($matches[1], $rules);
-		if($category === null) return $tag;
+		$rule = $this->matchBlockRule($matches[1], $rules);
+		if($rule === null) return $tag;
 		$poster = $this->getVideoPoster($matches[1]);
 		$posterAttr = $poster ? " data-ph-poster=\"{$this->wire()->sanitizer->entities1($poster)}\"" : '';
 		$tag = preg_replace('/\bsrc\s*=/i', 'data-src=', $tag, 1);
-		return substr($tag, 0, -1) . " data-consent=\"{$category}\" data-placeholder=\"1\"{$posterAttr}>";
+		$serviceAttr = $rule['service'] ? " data-consent-service=\"{$rule['service']}\"" : '';
+		return substr($tag, 0, -1) . " data-consent=\"{$rule['category']}\"{$serviceAttr} data-placeholder=\"1\"{$posterAttr}>";
 	}
 
 	/**
@@ -1168,9 +1197,17 @@ class Cookie extends WireData implements Module {
 	 * @return string|null category
 	 */
 	public function matchBlockCategory($url, array $rules) {
+		$rule = $this->matchBlockRule($url, $rules);
+		return $rule === null ? null : $rule['category'];
+	}
+
+	/** Find the first matching category and optional service key. */
+	public function matchBlockRule($url, array $rules) {
 		$url = strtolower($url);
-		foreach($rules as $domain => $category) {
-			if(strpos($url, $domain) !== false) return $category;
+		foreach($rules as $domain => $target) {
+			if(strpos($url, $domain) === false) continue;
+			$parts = explode(':', (string) $target, 2);
+			return ['category' => $parts[0], 'service' => $parts[1] ?? ''];
 		}
 		return null;
 	}
@@ -1381,7 +1418,7 @@ class Cookie extends WireData implements Module {
 		if(!$this->enable_logging) return 'disabled';
 
 		$raw = file_get_contents('php://input');
-		if(!$raw || strlen($raw) > 2048) return 'invalid';
+		if(!$raw || strlen($raw) > 16384) return 'invalid';
 		$data = json_decode($raw, true);
 		if(!is_array($data) || !isset($data['i'], $data['v'], $data['g']) || !is_array($data['g'])) return 'invalid';
 		$consentId = strtolower(trim((string) $data['i']));
@@ -1392,15 +1429,23 @@ class Cookie extends WireData implements Module {
 			$key = $this->wire()->sanitizer->fieldName($key);
 			if($key) $granted[$key] = (bool) $value;
 		}
+		$services = [];
+		if(isset($data['s']) && is_array($data['s'])) {
+			foreach($data['s'] as $key => $value) {
+				$key = $this->normalizeServiceKey($key, '', $key);
+				if($key) $services[$key] = (bool) $value;
+			}
+		}
 
 		$ua = isset($_SERVER['HTTP_USER_AGENT']) ? substr((string) $_SERVER['HTTP_USER_AGENT'], 0, 255) : '';
 
 		try {
 			$db = $this->wire()->database;
-			$query = $db->prepare('INSERT INTO ' . self::LOG_TABLE . ' (created, version, consent, consent_id, ua) VALUES (NOW(), :v, :c, :consent_id, :ua)');
+			$query = $db->prepare('INSERT INTO ' . self::LOG_TABLE . ' (created, version, consent, services, consent_id, ua) VALUES (NOW(), :v, :c, :s, :consent_id, :ua)');
 			$query->execute([
 				':v' => (int) $data['v'],
 				':c' => json_encode($granted, JSON_UNESCAPED_UNICODE),
+				':s' => json_encode($services, JSON_UNESCAPED_UNICODE),
 				':consent_id' => $consentId,
 				':ua' => $ua,
 			]);
@@ -1445,6 +1490,7 @@ class Cookie extends WireData implements Module {
 				created DATETIME NOT NULL,
 				version INT UNSIGNED NOT NULL DEFAULT 1,
 				consent VARCHAR(1024) NOT NULL DEFAULT '',
+				services VARCHAR(4096) NOT NULL DEFAULT '',
 				consent_id CHAR(36) NOT NULL DEFAULT '',
 				ua VARCHAR(255) NOT NULL DEFAULT '',
 				PRIMARY KEY (id),
@@ -1458,6 +1504,9 @@ class Cookie extends WireData implements Module {
 		}
 		if(!isset($columns['consent_id'])) {
 			$db->exec('ALTER TABLE ' . self::LOG_TABLE . " ADD consent_id CHAR(36) NOT NULL DEFAULT '' AFTER consent");
+		}
+		if(!isset($columns['services'])) {
+			$db->exec('ALTER TABLE ' . self::LOG_TABLE . " ADD services VARCHAR(4096) NOT NULL DEFAULT '' AFTER consent");
 		}
 		$legacyRows = $db->query('SELECT id FROM ' . self::LOG_TABLE . " WHERE consent_id = '' ORDER BY id");
 		$assignConsentId = $db->prepare(

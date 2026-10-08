@@ -79,7 +79,20 @@ foreach(($t['extra_links'] ?? []) as $link) {
 								<table class="<?php echo $p; ?>-svc-table">
 									<?php foreach($cat['services'] as $svc): ?>
 										<tr>
-											<th><?php echo $s->entities1($svc['name']); ?></th>
+											<th>
+												<?php if($module->service_level_consent): ?>
+													<label class="<?php echo $p; ?>-switch <?php echo $p; ?>-service-switch">
+														<input type="checkbox"
+															data-consent-service="<?php echo $s->entities1($svc['key']); ?>"
+															data-consent-parent="<?php echo $s->entities1($cat['key']); ?>"
+															<?php echo $cat['required'] ? 'checked disabled' : ''; ?>>
+														<span class="<?php echo $p; ?>-slider" aria-hidden="true"></span>
+														<span><?php echo $s->entities1($svc['name']); ?></span>
+													</label>
+												<?php else: ?>
+													<?php echo $s->entities1($svc['name']); ?>
+												<?php endif; ?>
+											</th>
 											<td>
 												<?php if($svc['provider']): ?><span><?php echo $s->entities1($svc['provider']); ?></span><?php endif; ?>
 												<?php if($svc['purpose']): ?><span><?php echo $s->entities1($svc['purpose']); ?></span><?php endif; ?>

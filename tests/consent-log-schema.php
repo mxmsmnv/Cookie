@@ -11,7 +11,8 @@ if($module === false || $admin === false) {
 
 $required = [
 	'new log schema' => 'consent_id CHAR(36)',
-	'client ID insert' => '(created, version, consent, consent_id, ua)',
+	'client ID insert' => '(created, version, consent, services, consent_id, ua)',
+	'service choices column' => 'services VARCHAR(4096)',
 	'legacy row selection' => "WHERE consent_id = '' ORDER BY id",
 	'portable ID assignment' => "SET consent_id = :consent_id WHERE id = :id AND consent_id = ''",
 	'RFC 4122 generator' => 'protected function newConsentId(): string',

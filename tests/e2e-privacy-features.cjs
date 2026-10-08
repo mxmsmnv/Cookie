@@ -142,6 +142,7 @@ async function main() {
 		assert.equal(await normalPage.locator('[data-consent-id]').textContent(), firstConsent.id);
 		assert.equal(await normalPage.locator('.pwcm-consent-id').isVisible(), true);
 		await normalPage.waitForFunction(() => decodeURIComponent(document.cookie).includes('"i"'));
+		assert.equal(decodeURIComponent((await normal.cookies()).find(cookie => cookie.name === "pwcm_consent").value).includes('"s"'), false);
 		await normalPage.waitForFunction(() => fetch('/logged-count').then(response => response.json()).then(data => data.count > 0));
 		assert.equal(logged.at(-1).i, firstConsent.id);
 		assert.equal(Object.hasOwn(logged.at(-1), "ip"), false);

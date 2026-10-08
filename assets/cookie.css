@@ -476,6 +476,14 @@
 	background: var(--pwcm-accent);
 }
 
+.pwcm-switch input:indeterminate + .pwcm-slider {
+	background: color-mix(in srgb, var(--pwcm-accent) 58%, transparent);
+}
+
+.pwcm-switch input:indeterminate + .pwcm-slider::after {
+	transform: translateX(9px);
+}
+
 .pwcm-switch input:checked + .pwcm-slider::after {
 	transform: translateX(18px);
 }
@@ -557,6 +565,26 @@
 .pwcm-svc-table th {
 	font-weight: 600;
 	white-space: nowrap;
+}
+
+.pwcm-service-switch {
+	gap: 8px;
+	white-space: normal;
+}
+
+.pwcm-service-switch .pwcm-slider {
+	flex-basis: 34px;
+	width: 34px;
+	height: 20px;
+}
+
+.pwcm-service-switch .pwcm-slider::after {
+	width: 16px;
+	height: 16px;
+}
+
+.pwcm-service-switch input:checked + .pwcm-slider::after {
+	transform: translateX(14px);
 }
 
 .pwcm-svc-table td span {

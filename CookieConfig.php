@@ -65,6 +65,7 @@ class CookieConfig extends ModuleConfig {
 			'cat_marketing' => 0,
 			'cat_external_media' => 1,
 			'custom_categories' => '',
+			'service_level_consent' => 0,
 			'services_json' => '',
 
 			'label_necessary' => $this->_('Necessary'),
@@ -309,6 +310,13 @@ class CookieConfig extends ModuleConfig {
 		$fs->label = $this->_('Categories & services');
 		$fs->icon = 'tags';
 
+		$f = $modules->get('InputfieldCheckbox');
+		$f->name = 'service_level_consent';
+		$f->label = $this->_('Allow consent per individual service');
+		$f->description = $this->_('Adds a separate toggle for every declared service. Category toggles still select or clear all services in that category. Existing consent choices are migrated conservatively from their category choice.');
+		$f->notes = $this->_('Use stable service keys in the JSON and data-consent-service="service-key" on service-specific scripts or embeds. Auto-blocking rules may use domain=category:service-key.');
+		$fs->add($f);
+
 		foreach([
 			'functional' => $this->_('Functional'),
 			'statistics' => $this->_('Statistics'),
@@ -389,7 +397,7 @@ class CookieConfig extends ModuleConfig {
 		$f->name = 'services_json';
 		$f->label = $this->_('Services (JSON)');
 		$f->description = $this->_('List of services shown in the “Details” section of each category. Cookie names listed here are deleted when consent is revoked. Use the picker above or edit the JSON directly. Each cookie can optionally have its own storage duration.');
-		$f->notes = $this->_('Legacy: [{"name":"Google Analytics","category":"statistics","duration":"2 years","cookies":["_ga","_gid"]}]. Per-cookie retention: [{"name":"Google Analytics","category":"statistics","cookies":[{"name":"_ga","duration":"2 years"},{"name":"_gid","duration":"24 hours"}]}]');
+		$f->notes = $this->_('Use a stable lowercase key for service-level consent. Example: [{"key":"google-analytics","name":"Google Analytics","category":"statistics","cookies":[{"name":"_ga","duration":"2 years"},{"name":"_gid","duration":"24 hours"}]}]. A deterministic key is generated for legacy entries without one.');
 		$f->rows = 8;
 		$f->collapsed = Inputfield::collapsedNo;
 		$saved = $modules->getConfig('Cookie');
@@ -998,6 +1006,7 @@ JS;
 		e.preventDefault();
 		var svc = catalog[select.value];
 		if(!svc) return;
+		svc = Object.assign({ key: select.value }, svc);
 		var ta = textarea();
 		if(!ta) return;
 		var list = [];

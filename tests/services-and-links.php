@@ -42,6 +42,15 @@ if($detailed !== [
 	'explicit' => true,
 ]) failTest('Per-cookie retention normalization failed.');
 
+$normalizeServiceKey = $reflection->getMethod('normalizeServiceKey');
+if($normalizeServiceKey->invoke($module, ' Google Analytics ', 'statistics', 'Ignored') !== 'google-analytics') {
+	failTest('Explicit service keys are not normalized safely.');
+}
+$legacyServiceKey = $normalizeServiceKey->invoke($module, '', 'external_media', 'YouTube');
+if(!preg_match('/^svc-[0-9a-f]{12}$/', $legacyServiceKey) || $legacyServiceKey !== $normalizeServiceKey->invoke($module, '', 'external_media', 'YouTube')) {
+	failTest('Legacy service key generation is not stable.');
+}
+
 $parseLinks = $reflection->getMethod('parseExtraLinksJson');
 $links = $parseLinks->invoke($module, json_encode([
 	['label' => 'Accessibility', 'url' => '/accessibility/'],
@@ -74,7 +83,7 @@ if(!str_contains($moduleSource, "'showConsentId' => (bool) \$this->show_consent_
 if(str_contains($templateSource, '$module->show_consent_id && $module->enable_logging')) {
 	failTest('Consent ID markup is still coupled to consent logging.');
 }
-foreach(['extra_links', 'cookie_details', 'has_cookie_durations'] as $marker) {
+foreach(['extra_links', 'cookie_details', 'has_cookie_durations', 'data-consent-service'] as $marker) {
 	if(!str_contains($templateSource, $marker)) failTest("Banner template is missing {$marker} rendering.");
 }
 

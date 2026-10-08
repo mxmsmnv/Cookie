@@ -14,7 +14,7 @@ class ProcessCookie extends Process {
 		return [
 			'title' => 'Cookie: Design Studio',
 			'summary' => 'Interactive visual builder for the Cookie consent widget (colors, fonts, layout, icon) + consent log.',
-			'version' => '1.3.3',
+			'version' => '1.4.0',
 			'icon' => 'paint-brush',
 			'requires' => ['Cookie'],
 			'permission' => 'cookie-admin',
@@ -739,6 +739,7 @@ class ProcessCookie extends Process {
 			$this->_('Date'),
 			$this->_('Version'),
 			$this->_('Consent'),
+			$this->_('Services'),
 			$this->_('Consent ID'),
 			$this->_('User agent'),
 		]);
@@ -751,11 +752,20 @@ class ProcessCookie extends Process {
 					$badges .= "<span class='{$class}'>" . $s->entities1($category) . '</span> ';
 				}
 			}
+			$serviceConsent = json_decode($row['services'] ?? '', true);
+			$serviceBadges = '';
+			if(is_array($serviceConsent)) {
+				foreach($serviceConsent as $service => $granted) {
+					$class = $granted ? 'pwb-badge pwb-badge-on' : 'pwb-badge';
+					$serviceBadges .= "<span class='{$class}'>" . $s->entities1($service) . '</span> ';
+				}
+			}
 			$table->row([
 				(int) $row['id'],
 				$s->entities1($row['created']),
 				(int) $row['version'],
 				$badges,
+				$serviceBadges,
 				'<code>' . $s->entities1($row['consent_id']) . '</code>',
 				$s->entities1($s->truncate((string) $row['ua'], 60)),
 			]);
@@ -1022,10 +1032,10 @@ class ProcessCookie extends Process {
 		header('Content-Type: text/csv; charset=utf-8');
 		header('Content-Disposition: attachment; filename="consent-log-' . date('Y-m-d') . '.csv"');
 		$fp = fopen('php://output', 'w');
-		fputcsv($fp, ['id', 'created', 'version', 'consent', 'consent_id', 'user_agent'], ',', '"', '\\');
+		fputcsv($fp, ['id', 'created', 'version', 'consent', 'services', 'consent_id', 'user_agent'], ',', '"', '\\');
 		$query = $database->query('SELECT * FROM ' . Cookie::LOG_TABLE . ' ORDER BY id DESC');
 		while($row = $query->fetch(\PDO::FETCH_ASSOC)) {
-			fputcsv($fp, [$row['id'], $row['created'], $row['version'], $row['consent'], $row['consent_id'], $row['ua']], ',', '"', '\\');
+			fputcsv($fp, [$row['id'], $row['created'], $row['version'], $row['consent'], $row['services'] ?? '', $row['consent_id'], $row['ua']], ',', '"', '\\');
 		}
 		fclose($fp);
 		exit;
