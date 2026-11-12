@@ -947,6 +947,12 @@
 		rejectAll: function () {
 			this.snapshotBeforeChange();
 			var def = this.defaultConsent();
+			for (var i = 0; i < this.categories.length; i++) {
+				def.g[this.categories[i].key] = this.categories[i].required === true;
+			}
+			for (var j = 0; j < this.services.length; j++) {
+				def.s[this.services[j].key] = this.services[j].required === true;
+			}
 			this.consent.g = def.g;
 			this.consent.s = def.s;
 			this.save();
@@ -1017,9 +1023,9 @@
 			cfg.autoShow = pageAllowsBanner && regional.autoShow !== false;
 			cfg.gpcSignal = regional.gpc === true;
 		}).catch(function () {
-			// Fail closed: retain the cached document's conservative opt-in
-			// model and visible banner.
-			cfg.model = "optin";
+			// Geo mode starts from a cache-safe opt-in fallback. When this request
+			// only checks Sec-GPC, keep the site's configured static model.
+			if (cfg.geoMode) cfg.model = "optin";
 			cfg.autoShow = pageAllowsBanner;
 		}).then(startManager);
 	}

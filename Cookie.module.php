@@ -41,7 +41,7 @@ class Cookie extends WireData implements Module {
 		return [
 			'title' => 'Cookie',
 			'summary' => 'Privacy & cookie consent management: banner, category-based async loading of scripts/embeds, consent log, Google Consent Mode v2, visual widget builder.',
-			'version' => '1.4.1',
+			'version' => '1.4.2',
 			'author' => 'Cookie module contributors',
 			'href' => 'https://github.com/mxmsmnv/Cookie',
 			'icon' => 'shield',
@@ -57,7 +57,7 @@ class Cookie extends WireData implements Module {
 	 * ================================================================ */
 
 	public function init() {
-		if($this->is_active && ($this->geo_mode || $this->respect_gpc)) {
+		if($this->is_active && ($this->geo_mode || ($this->respect_gpc && $this->gpc_server_detection))) {
 			$this->wire()->addHook(self::GEO_CONFIG_ENDPOINT, $this, 'hookGeoConfig');
 		}
 
@@ -75,7 +75,7 @@ class Cookie extends WireData implements Module {
 
 		$this->langSuffix = $this->resolveLangSuffix();
 
-		if(!$this->render_manually) {
+		if(!$this->render_manually || $this->consent_first) {
 			$page->addHookAfter('render', $this, 'hookPageRender', ['priority' => 150]);
 		}
 	}
@@ -97,7 +97,7 @@ class Cookie extends WireData implements Module {
 	public function hookPageRender(HookEvent $event) {
 		if($this->rendered) return;
 		$out = $event->return;
-		if(!is_string($out) || strpos($out, '</head>') === false || strripos($out, '</body>') === false) return;
+		if(!is_string($out) || !preg_match('/<head\b[^>]*>/i', $out, $headMatch, PREG_OFFSET_CAPTURE) || strripos($out, '</body>') === false) return;
 		$this->rendered = true;
 
 		// consent-first: neutralize known third-party scripts/embeds server-side,
@@ -105,12 +105,18 @@ class Cookie extends WireData implements Module {
 		if($this->consent_first && $this->allowGate($this->wire()->page)) {
 			$out = $this->gateHtml($out);
 		}
+		if($this->render_manually) {
+			$event->return = $out;
+			return;
+		}
 
 		$head = $this->renderHead();
 		$body = $this->renderBanner();
 
-		// insert before FIRST </head> and before LAST </body> only
-		$pos = strpos($out, '</head>');
+		// Consent Mode must run before a conventional GTM snippet near the top of
+		// <head>, so inject immediately after the opening tag. The banner remains
+		// before the last </body>.
+		$pos = $headMatch[0][1] + strlen($headMatch[0][0]);
 		$out = substr($out, 0, $pos) . $head . substr($out, $pos);
 		$pos = strrpos($out, '</body>');
 		$out = substr($out, 0, $pos) . $body . substr($out, $pos);
@@ -130,6 +136,7 @@ class Cookie extends WireData implements Module {
 		$out = '';
 		if($this->consent_mode) $out .= $this->renderConsentModeDefault();
 		$out .= $this->renderConfigJson();
+		if($this->consent_mode) $out .= $this->renderConsentModeBootstrap();
 		$out .= $this->renderStyles();
 		$out .= $this->renderCoreJs();
 		return $out;
@@ -191,6 +198,16 @@ class Cookie extends WireData implements Module {
 	protected function renderConfigJson() {
 		$json = json_encode($this->getFrontendConfig(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 		return "<script>window.pwcmConfig={$json};</script>\n";
+	}
+
+	/**
+	 * Apply a valid stored choice, or the opt-out default, synchronously before
+	 * GTM handles its page-load event. Kept in a standalone asset so the exact
+	 * browser code can be exercised by the E2E suite.
+	 */
+	protected function renderConsentModeBootstrap() {
+		$js = file_get_contents(__DIR__ . '/assets/consent-mode-early.js');
+		return $js === false ? '' : "<script>{$js}</script>\n";
 	}
 
 	protected function renderStyles() {
@@ -755,12 +772,13 @@ class Cookie extends WireData implements Module {
 			'model' => $model === 'optout' ? 'optout' : 'optin',
 			'gpc' => (bool) $this->respect_gpc,
 			'gpcSignal' => false,
+			'geoMode' => (bool) $this->geo_mode,
 			'dnt' => (bool) $this->respect_dnt,
 			'bots' => (bool) $this->detect_bots,
 			'messageTimeout' => (int) $this->message_timeout,
 			// 'none' region: no applicable law → never auto-show, widget stays reachable
 			'autoShow' => $model !== 'none' && $this->allowBanner($this->wire()->page),
-			'geoConfigUrl' => ($this->geo_mode || $this->respect_gpc)
+			'geoConfigUrl' => ($this->geo_mode || ($this->respect_gpc && $this->gpc_server_detection))
 				? rtrim($this->wire()->config->urls->root, '/') . self::GEO_CONFIG_ENDPOINT
 				: '',
 			'showConsentId' => (bool) $this->show_consent_id,

@@ -52,13 +52,22 @@ ProcessWire 3.0.244+, PHP 8.2+.
 5. Optionally add **Cookie: Embed Blocker** to the text formatters of your RTE fields
    (after TextformatterVideoEmbed if you use it).
 
-The banner, styles and scripts are injected automatically before `</head>` /
-`</body>`. Enable *Manual render mode* in the config to place output yourself:
+The head output is injected automatically immediately after `<head>` so Google
+Consent Mode runs before a conventional GTM snippet; the banner is injected
+before `</body>`. Enable *Manual render mode* to place output yourself. Keep
+`renderHead()` before GTM/gtag. Consent-first server-side gating remains active
+in manual mode:
 
 ```php
 echo $modules->get('Cookie')->renderHead();   // in <head>
 echo $modules->get('Cookie')->renderBanner(); // before </body>
 ```
+
+When **Respect GPC** is enabled, Cookie detects both the `Sec-GPC` header and
+`navigator.globalPrivacyControl` by default. Header detection uses a private
+no-store request so it remains correct behind a full-page cache. If Geo mode is
+off and avoiding that request is more important than header detection, disable
+**Detect the Sec-GPC header server-side** to rely on the browser property only.
 
 Cookie's **Compact HTML output** option is enabled by default. It removes
 comments and formatting whitespace from the module's inline CSS and widget

@@ -14,7 +14,7 @@ class ProcessCookie extends Process {
 		return [
 			'title' => 'Cookie: Design Studio',
 			'summary' => 'Interactive visual builder for the Cookie consent widget (colors, fonts, layout, icon) + consent log.',
-			'version' => '1.4.1',
+			'version' => '1.4.2',
 			'icon' => 'paint-brush',
 			'requires' => ['Cookie'],
 			'permission' => 'cookie-admin',

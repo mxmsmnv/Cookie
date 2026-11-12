@@ -2,6 +2,25 @@
 
 All notable changes to Cookie are documented here.
 
+## [1.4.2] - 2026-11-11
+
+### Added
+
+- Added an option to rely on `navigator.globalPrivacyControl` without the
+  private `Sec-GPC` detection request when Geo mode is disabled.
+
+### Fixed
+
+- Make “Only necessary” deny every optional category and service in the
+  opt-out model instead of restoring the all-granted opt-out default.
+- Apply valid stored choices and the new-visitor opt-out default to Google
+  Consent Mode synchronously before GTM handles its page-load event.
+- Insert automatic head output immediately after the opening `<head>` so the
+  Consent Mode default and early update precede conventional GTM snippets.
+- Keep consent-first server-side gating enabled in manual render mode.
+- Preserve the configured static consent model when a GPC-only configuration
+  request fails; only Geo mode falls back to the cache-safe opt-in model.
+
 ## [1.4.1] - 2026-11-11
 
 ### Fixed

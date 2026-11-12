@@ -22,6 +22,7 @@ class CookieConfig extends ModuleConfig {
 			'cookie_domain' => '',
 			'css_prefix' => 'pwcm',
 			'respect_gpc' => 1,
+			'gpc_server_detection' => 1,
 			'respect_dnt' => 0,
 			// geo mode
 			'geo_mode' => 0,
@@ -218,6 +219,14 @@ class CookieConfig extends ModuleConfig {
 		$f->name = 'respect_gpc';
 		$f->label = $this->_('Respect Global Privacy Control (GPC)');
 		$f->description = $this->_('Honor both the Sec-GPC request header and navigator.globalPrivacyControl. Optional processing is refused and a temporary confirmation message replaces the normal banner.');
+		$f->columnWidth = 50;
+		$fs->add($f);
+
+		$f = $modules->get('InputfieldCheckbox');
+		$f->name = 'gpc_server_detection';
+		$f->label = $this->_('Detect the Sec-GPC header server-side');
+		$f->description = $this->_('Uses a private no-store request so Sec-GPC works with full-page caches. Disable to rely only on navigator.globalPrivacyControl and avoid the extra request when Geo mode is off.');
+		$f->showIf = 'respect_gpc=1';
 		$f->columnWidth = 50;
 		$fs->add($f);
 

@@ -123,6 +123,16 @@ represented by the static frontend harness.
 - Layout assertion: the preview root fills its viewport and the preferences dialog preserves its production flex layout
 - Cleanup: browser context deletion
 
+### Journey 7: Opt-out refusal and early Consent Mode
+
+- Role: anonymous visitor on a fixed opt-out site
+- Starting state: no choice, a valid stored choice, or browser GPC
+- Actions: capture Consent Mode at the simulated GTM load point, then choose “Only necessary”
+- Expected UI result: optional categories start allowed under opt-out and are denied after refusal
+- Integration assertion: GTM sees the opt-out/stored/GPC state synchronously, before `DOMContentLoaded`
+- Failure assertion: a failed GPC-only endpoint keeps the configured opt-out model
+- Cleanup: browser contexts and loopback server are closed
+
 ## Agent-led release scenarios
 
 - Administrator: save an empty, valid parent-domain and invalid cookie-domain setting on a disposable ProcessWire site
