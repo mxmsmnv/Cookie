@@ -30,6 +30,9 @@ Chromium/Firefox E2E suite. The browser tests start loopback-only HTTP servers, 
 makes no external calls. A second browser scenario emulates ProcessWire's
 light, dark and automatic admin color schemes and verifies that the builder,
 form fields and statistics follow them while frontend previews stay independent.
+The Design Studio preview scenario also forces an over-height preferences
+dialog and verifies containment plus internal scrolling on desktop/mobile in
+both light and dark preview modes.
 If Chromium is not present yet, install it once with
 `npx playwright install chromium`. Install the matching Firefox engine with
 `npx playwright install firefox`.
@@ -110,6 +113,15 @@ represented by the static frontend harness.
 - Expected stored result: category aggregate is denied while the YouTube service is granted; a legacy category-only cookie initializes both service choices
 - Browser assertion: Chromium and Firefox make exactly one YouTube iframe request and no reconnect occurs during revoke/reload
 - Cleanup: browser contexts and loopback server are closed
+
+### Journey 6: Tall Design Studio preferences preview
+
+- Role: administrator using the isolated browser harness
+- Starting state: Preferences preview with more categories than fit in the simulated browser
+- Actions: render desktop/mobile and light/dark preview combinations
+- Expected UI result: the preferences background contains the full visible dialog and the body scrolls internally
+- Layout assertion: the preview root fills its viewport and the preferences dialog preserves its production flex layout
+- Cleanup: browser context deletion
 
 ## Agent-led release scenarios
 

@@ -1062,6 +1062,8 @@
    the data-preview attribute instead of the frontend JS. */
 
 .pwcm-preview {
+	position: absolute;
+	inset: 0;
 	z-index: auto;
 }
 
@@ -1075,9 +1077,16 @@
 }
 
 /* !important beats the `[hidden]` attribute the widgets carry in markup */
-.pwcm-preview[data-preview="banner"] .pwcm-banner,
-.pwcm-preview[data-preview="prefs"] .pwcm-prefs {
+.pwcm-preview[data-preview="banner"] .pwcm-banner {
 	display: block !important;
+	opacity: 1;
+}
+
+/* Keep the production flex layout so the preferences body owns overflow.
+   Using block here lets tall content escape the max-height while the panel
+   background stops at the preview boundary. */
+.pwcm-preview[data-preview="prefs"] .pwcm-prefs {
+	display: flex !important;
 	opacity: 1;
 }
 

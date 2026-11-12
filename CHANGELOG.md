@@ -2,6 +2,14 @@
 
 All notable changes to Cookie are documented here.
 
+## [1.4.1] - 2026-11-11
+
+### Fixed
+
+- Keep the Design Studio preferences preview background around the complete
+  dialog and use internal scrolling when its content is taller than the
+  simulated browser, in desktop/mobile and light/dark preview modes.
+
 ## [1.4.0] - 2026-10-07
 
 ### Added
